@@ -31,3 +31,12 @@ test("기관 프로그램은 대외활동 유지", () => {
     "[유엔협회세계연맹] Field Training Program in Geneva 6기 참가자 모집",
   ]) assert.equal(classifyActivity(t, "", 1), "대외활동", t);
 });
+
+test("제목에 '공모'가 있어도 사설 크루·팀원 모집은 동아리", () => {
+  for (const t of [
+    '콘텐츠 제작 & 공모전 크루 "PLOT" 크루원 모집',
+    "함께 만들고, 함께 성장하는 [디자인 공모전 크루]를 모집해요!",
+    "C.O.M.S Symphony Orchestra 기획/경영 팀원 3기 모집",
+    "FINGOO에서 미래전략 담당 창업멤버를 모집합니다.",
+  ]) assert.equal(classifyActivity(t, "", 1), "동아리", t);
+});

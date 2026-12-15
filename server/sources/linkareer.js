@@ -41,12 +41,14 @@ function isNoise(categories) {
 
 // 한 유형의 한 페이지. 반환: { totalCount, items:[{ id, title, org, deadline, forUniv, isNoise, sourceUrl }] }
 export async function fetchList(activityTypeID, page = 1, pageSize = 20) {
-  const q = `{ activities(filterBy:{activityTypeID:${activityTypeID}}, pagination:{page:${page},pageSize:${pageSize}}) { totalCount nodes { id title recruitCloseAt organizationName targets { name } categories { name } } } }`;
+  const q = `{ activities(filterBy:{activityTypeID:${activityTypeID}}, pagination:{page:${page},pageSize:${pageSize}}) { totalCount nodes { id title recruitCloseAt organizationName organizationType targets { name } categories { name } } } }`;
   const { activities } = await gql(q);
   const items = activities.nodes.map((n) => ({
     id: n.id,
     title: (n.title || "").replace(/\s+/g, " ").trim(),
     org: n.organizationName || "",
+    // 올린 쪽이 직접 고른 기관 유형(동아리/학생자치단체·대기업·중견기업·공공기관/공기업 등).
+    orgType: n.organizationType || "",
     deadline: n.recruitCloseAt ? new Date(Number(n.recruitCloseAt)).toISOString().slice(0, 10) : null,
     forUniv: isForUniv(n.targets),
     isNoise: isNoise(n.categories),

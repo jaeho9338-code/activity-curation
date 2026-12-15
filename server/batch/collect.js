@@ -15,7 +15,7 @@ import * as linkareer from "../sources/linkareer.js";
 import * as youthcenter from "../sources/youthcenter.js";
 import * as scholarship from "../sources/scholarship.js";
 import { deriveRegionFromDistrict } from "../regionLookup.js";
-import { isClubNoise, isResultAnnouncement, isJobPosting } from "../noiseFilter.js";
+import { isClubNoise, isResultAnnouncement, isJobPosting, isFinanceSales } from "../noiseFilter.js";
 import { isMajorCorp } from "../majorCorp.js";
 import { classifyActivity } from "../classify.js";
 import { DedupIndex } from "../dedupe.js";
@@ -257,11 +257,15 @@ async function collectLinkareer() {
         if (consecutiveExpired >= CONSECUTIVE_EXPIRED_STOP) { stop = true; break; }
         if (!it.forUniv) continue; // 청소년 전용 등 대학생 대상 아니면 수집 제외
         if (it.isNoise) continue; // 친목·스포츠레저 캐주얼 동아리(이력에 안 맞음) 제외
+        // 공모전은 누가 올렸든 누구나 참가할 수 있어 남긴다(학교 사업단이 기관 유형을 동아리로 잘못 고르는 경우가 있음).
+        if (it.orgType === "동아리/학생자치단체" && t.category !== "공모전") continue; // 올린 쪽이 동아리라고 밝힌 것. 동아리는 아예 안 받는다(사용자 결정 2026-12)
+        if (isFinanceSales(it.title, it.org)) continue; // 보험·자산관리 영업조직의 금융 스쿨류
         if (isClubNoise(`${it.title} ${it.org || ""}`)) continue; // 제목 기반: 동아리·소모임·스터디 부원 모집 제외(공모전·서포터즈·지원사업은 예외)
         const parseStatus = isLocalGovOrg(it.org) ? "needs_review" : "curated";
         // 대외활동 유형은 봉사·동아리를 따로 떼어낸다(동아리는 기본 숨김 카테고리).
         const category = t.category === "대외활동" ? classifyActivity(it.title, it.org, t.id) : t.category;
-        rows.push({ title: it.title, org: it.org, category, track: "activity", source: "링커리어", url: it.sourceUrl, deadline: it.deadline, posted_at: today, parse_status: parseStatus, eligibility: { ...base, regions: deriveRegionFromDistrict(`${it.title} ${it.org || ""}`), forUniv: true, majorCorp: isMajorCorp(it.org), text: "" } });
+        if (category === "동아리") continue;
+        rows.push({ title: it.title, org: it.org, category, track: "activity", source: "링커리어", url: it.sourceUrl, deadline: it.deadline, posted_at: today, parse_status: parseStatus, eligibility: { ...base, regions: deriveRegionFromDistrict(`${it.title} ${it.org || ""}`), forUniv: true, majorCorp: isMajorCorp(it.org, it.orgType), text: "" } });
       }
       if (stop) { console.log(`링커리어(유형${t.id}): 연속 마감 ${CONSECUTIVE_EXPIRED_STOP}건, 페이지 ${p}에서 중단`); break; }
       if (p * LINKAREER_PAGE_SIZE >= totalCount) break;
@@ -377,6 +381,7 @@ async function run() {
       const t = `${r.title} ${r.org || ""}`;
       if (isResultAnnouncement(t) || isJobPosting(t)) { noise++; continue; }
     }
+    if (r.category !== "지자체" && r.category !== "장학" && isFinanceSales(r.title, r.org)) { noise++; continue; }
     const s = sig(r.title);
     if ((s && seen.has(s)) || near.has(r)) { dup++; continue; }
     seen.add(s);

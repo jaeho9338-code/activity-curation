@@ -65,3 +65,12 @@ export function isJobPosting(text) {
   if (JOB_KEEP.test(t)) return false;
   return JOB.test(t);
 }
+
+// 보험·자산관리 영업조직의 '금융 스쿨/캠퍼스' 교육생 모집. 이름이 제각각이라(금융 커리어 스쿨·금융캠퍼스·
+// 금용문 클라쓰·MVP금융스쿨·금융연수) 사용자가 "금융스쿨 빼줘"라고 해도 단어로 안 걸렸고, 주최가
+// 삼성·미래에셋·한화 계열이라 대기업 칸으로 올라갔다(2026-12). 주최(영업조직)와 제목 패턴 둘 다로 잡는다.
+const FIN_SALES_ORG = /생명금융서비스|미래에셋금융서비스|한화(생명)?금융서비스|금융파인드|금융사관학교|에이플러스에셋|인카금융|프라임에셋|글로벌금융판매|삼성생명보험|생명보험\(주\)/;
+const FIN_SALES_TITLE = /금융\s*(커리어\s*)?스쿨|금융\s*캠퍼스|금융\s*연수|금융\s*클라쓰|금용문|WM\s*컨설팅|금융\s*(영업|전문가\s*양성|실무\s*체험|커리어\s*콘서트)|금융권\s*취업\s*멘토링|금융사관학교/;
+export function isFinanceSales(title, org = "") {
+  return FIN_SALES_ORG.test(org || "") || FIN_SALES_TITLE.test(title || "");
+}

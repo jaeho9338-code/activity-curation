@@ -24,7 +24,13 @@ function hasBoundary(text, keyword) {
   return !/[가-힣]/.test(text[idx - 1]);
 }
 
-export function isMajorCorp(org) {
+// 링커리어 기관 유형으로도 잡는다. 이름 목록에 없는 기업도 들어오게 하려는 것(목록만으론 한계, 2026-12).
+// 공공기관/공기업은 지자체·청소년시설까지 섞여 있어 공사·공단·진흥원 같은 이름일 때만 본다.
+// 외국계기업은 소규모 해외 업체가 고른 경우가 많고, 중견기업엔 학원·아카데미가 스스로 적은 게 섞여 있어 거른다.
+const BIG_TYPES = new Set(["대기업", "중견기업"]);
+export function isMajorCorp(org, orgType = "") {
   const t = org || "";
+  if (BIG_TYPES.has(orgType) && !/아카데미|학원$/.test(t)) return true;
+  if (orgType === "공공기관/공기업" && /공사|공단|진흥원|한국[가-힣]+원(\s|$)/.test(t)) return true;
   return MAJOR_CORPS.some((c) => hasBoundary(t, c));
 }
