@@ -5,6 +5,7 @@ import { GoogleGenAI, Type } from "@google/genai";
 import { fileURLToPath } from "url";
 import { matchActivity } from "../src/match.js";
 import { isPast } from "../src/deadline.js";
+import { applyConstraints } from "./constraints.js";
 
 // 클라이언트는 지연 생성한다. 모듈 로드 시점엔 아직 .env가 안 올라와 있을 수 있어서다.
 let _client;
@@ -20,16 +21,20 @@ export function parsePicks(text) {
   }
 }
 
+// 세 모델이 한꺼번에 막힐 때도 있어(실측), 한 바퀴 다 막히면 잠깐 쉬고 한 바퀴 더 돈다.
 async function generate(params) {
   let last;
-  for (const model of MODELS) {
-    try { return await getClient().models.generateContent({ ...params, model }); }
-    catch (e) {
-      last = e;
-      if (!/\b(503|429|UNAVAILABLE|RESOURCE_EXHAUSTED)\b/.test(e.message)) throw e;
+  for (let round = 0; round < 2; round++) {
+    if (round) await new Promise((r) => setTimeout(r, 2000));
+    for (const model of MODELS) {
+      try { return await getClient().models.generateContent({ ...params, model }); }
+      catch (e) {
+        last = e;
+        if (!/\b(503|429|UNAVAILABLE|RESOURCE_EXHAUSTED)\b/.test(e.message)) throw e;
+      }
     }
   }
-  throw last;
+  throw new Error("AI 서버가 지금 붐벼요. 잠시 뒤 다시 시도해 주세요.", { cause: last });
 }
 const RANK_POOL = 600; // 랭킹에 넣을 후보 최대 수. 지원 가능 후보(실측 ~599건)를 거의 다 담아, 관련성 아닌
 // 등록일로 좋은 활동이 잘리지 않게 한다. Gemini 컨텍스트가 넉넉해 이 정도 줄 수는 무료 등급에서도 감당된다.
@@ -44,10 +49,16 @@ const PROFILE_SCHEMA = {
     grade: { type: Type.INTEGER },        // 1~4, 없으면 0
     enrollment: { type: Type.STRING, enum: ["재학", "휴학", "졸업예정"] },
     majors: { type: Type.ARRAY, items: { type: Type.STRING, enum: ["인문", "경영", "경제", "교육", "과학", "IT", "의학", "예술"] } },
-    category: { type: Type.STRING, enum: ["대외활동", "공모전", "장학", "지자체"] },
+    category: { type: Type.STRING, enum: ["대외활동", "공모전", "장학", "지자체", "봉사", "동아리"] },
     income: { type: Type.INTEGER },       // 소득분위 1~10, 없으면 0
     gpa: { type: Type.NUMBER },           // 학점, 없으면 0
     intent: { type: Type.STRING },        // 무엇을 원하는지 한두 문장 요약(경쟁률·스펙·전공무관 등 뉘앙스 포함)
+    // 제약 조건. 규칙(constraints.js)으로 확실하게 거른다.
+    excludeCategories: { type: Type.ARRAY, items: { type: Type.STRING, enum: ["대외활동", "공모전", "장학", "지자체", "봉사", "동아리"] } },
+    excludeKeywords: { type: Type.ARRAY, items: { type: Type.STRING } },
+    includeKeywords: { type: Type.ARRAY, items: { type: Type.STRING } },
+    minDaysLeft: { type: Type.INTEGER },  // 마감까지 최소 며칠, 없으면 0
+    bigOnly: { type: Type.BOOLEAN },      // 대기업·유명 기관만
   },
   required: ["grade", "majors", "income", "gpa", "intent"],
 };
@@ -59,6 +70,12 @@ async function parsePrompt(prompt) {
 - grade: 학년 정수(3학년 -> 3), 없으면 0. income/gpa도 없으면 0.
 - category: 대외활동/공모전/장학/지자체 중 원하는 것, 안 정해졌으면 "".
 - intent: "경쟁률 높은", "스펙에 도움", "전공 무관 좋은 경험" 같은 뉘앙스를 다 담아 한두 문장으로.
+- 제약 조건은 빠짐없이 따로 뽑는다. 욕설·짜증 같은 감정 표현은 무시하고 요구 내용만 본다.
+  - excludeCategories: "동아리 빼고", "봉사 말고"처럼 빼라는 카테고리.
+  - excludeKeywords: "서포터즈 말고", "체험단 빼고"처럼 제목에 들어가면 안 되는 단어(짧은 핵심어로).
+  - includeKeywords: "마케팅 관련만", "AI 쪽으로만"처럼 반드시 들어가야 하는 단어. '만'·'only'가 없으면 비워 둔다.
+  - minDaysLeft: "마감 2주 이상 남은" -> 14, "한 달 이상" -> 30. 없으면 0.
+  - bigOnly: "대기업만", "유명한 곳만", "큰 회사만"이면 true.
 사용자 글: """${prompt}"""`,
     config: { responseMimeType: "application/json", responseSchema: PROFILE_SCHEMA, maxOutputTokens: 4000 },
   });
@@ -72,6 +89,11 @@ async function parsePrompt(prompt) {
     income: p.income || null,
     gpa: p.gpa || null,
     intent: p.intent || prompt,
+    excludeCategories: p.excludeCategories || [],
+    excludeKeywords: p.excludeKeywords || [],
+    includeKeywords: p.includeKeywords || [],
+    minDaysLeft: p.minDaysLeft || 0,
+    bigOnly: !!p.bigOnly,
   };
 }
 
@@ -88,7 +110,7 @@ async function eligibleCandidates(supabase, profile) {
   }
   // match.js 프로필 모양. 전공은 사용자 전공을 넣어 무관·해당전공 공고를 통과시킨다(타 전공제한만 제외).
   const mp = { grade: profile.grade, major: profile.majors[0] || null, region: profile.region, enrollment: profile.enrollment, income: profile.income, gpa: profile.gpa };
-  return all.filter((a) => {
+  return applyConstraints(all, profile).filter((a) => {
     if (isPast(a.deadline)) return false;
     const r = matchActivity({ ...a, parseStatus: a.parse_status }, mp);
     return r.status === "eligible" || r.status === "near";
