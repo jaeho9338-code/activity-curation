@@ -8,7 +8,9 @@ export function applyConstraints(items, c) {
   // 동아리는 노이즈가 많아, 동아리를 직접 찾는 게 아니면 늘 뺀다.
   if (c.category !== "동아리") exCat.add("동아리");
   const ex = (c.excludeKeywords || []).map((k) => k.toLowerCase()).filter(Boolean);
-  const inc = (c.includeKeywords || []).map((k) => k.toLowerCase()).filter(Boolean);
+  // 규모 표현(대기업·기업·유명)은 제목 단어가 아니라 bigOnly로 거른다. AI가 여기에 넣어 0건이 되던 걸 막는다(2026-12).
+  const SCALE = /^(대기업|중견기업|기업|대기업급|유명|유명한|큰\s*회사|공기업)$/;
+  const inc = (c.includeKeywords || []).map((k) => k.toLowerCase().trim()).filter((k) => k && !SCALE.test(k));
   return items.filter((a) => {
     if (exCat.has(a.category)) return false;
     const text = `${a.title || ""} ${a.org || ""}`.toLowerCase();

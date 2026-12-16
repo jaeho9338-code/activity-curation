@@ -33,3 +33,7 @@ test("마감까지 최소 남은 날: 상시는 통과, 임박은 제외", () =>
 test("대기업만", () => {
   assert.deepEqual(ids(applyConstraints(items, { bigOnly: true })), [1, 5]);
 });
+
+test("규모 표현은 필수 단어로 쓰지 않는다(대기업만 -> bigOnly)", () => {
+  assert.deepEqual(ids(applyConstraints(items, { includeKeywords: ["대기업"], bigOnly: true })), [1, 5]);
+});

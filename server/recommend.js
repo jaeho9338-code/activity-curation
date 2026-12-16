@@ -67,15 +67,19 @@ async function parsePrompt(prompt) {
   const res = await generate({
     contents: `사용자가 자기소개와 찾고 싶은 것을 자유롭게 적었다. 프로필과 의도를 뽑아라.
 - region: 사는 지역을 위 enum 중 하나로(부산대·부산 거주 -> 부산). 물리학과 같은 전공은 majors로(과학).
+- majors: 사용자가 "내 전공"을 직접 말했을 때만 넣는다. 찾는 분야(마케팅 활동 등)나 추측으로 채우지 않는다. 안 말했으면 빈 배열.
 - grade: 학년 정수(3학년 -> 3), 없으면 0. income/gpa도 없으면 0.
 - category: 대외활동/공모전/장학/지자체 중 원하는 것, 안 정해졌으면 "".
 - intent: "경쟁률 높은", "스펙에 도움", "전공 무관 좋은 경험" 같은 뉘앙스를 다 담아 한두 문장으로.
 - 제약 조건은 빠짐없이 따로 뽑는다. 욕설·짜증 같은 감정 표현은 무시하고 요구 내용만 본다.
   - excludeCategories: "동아리 빼고", "봉사 말고"처럼 빼라는 카테고리.
   - excludeKeywords: "서포터즈 말고", "체험단 빼고"처럼 제목에 들어가면 안 되는 단어(짧은 핵심어로).
-  - includeKeywords: "마케팅 관련만", "AI 쪽으로만"처럼 반드시 들어가야 하는 단어. '만'·'only'가 없으면 비워 둔다.
+  - includeKeywords: "마케팅 관련만", "AI 쪽으로만"처럼 활동 '주제'로 반드시 들어가야 하는 단어. '만'·'only'가 없으면 비워 둔다.
+    "대기업만"·"기업 활동만"·"유명한 곳만"은 주제가 아니라 주최 규모라 여기 넣지 말고 bigOnly로만 표시한다.
   - minDaysLeft: "마감 2주 이상 남은" -> 14, "한 달 이상" -> 30. 없으면 0.
-  - bigOnly: "대기업만", "유명한 곳만", "큰 회사만"이면 true.
+  - bigOnly: "대기업만", "유명한 곳만", "큰 회사만", "기업 활동만"이면 true.
+  예) "부산 3학년 서포터즈 말고 마감 2주 이상 남은 기업 활동" -> region 부산, grade 3, excludeKeywords ["서포터즈"], minDaysLeft 14, bigOnly true
+  예) "동아리 빼고 금융스쿨 빼고 대기업 대외활동만" -> category 대외활동, excludeCategories ["동아리"], excludeKeywords ["금융스쿨"], includeKeywords [], bigOnly true
 사용자 글: """${prompt}"""`,
     config: { responseMimeType: "application/json", responseSchema: PROFILE_SCHEMA, maxOutputTokens: 4000 },
   });
