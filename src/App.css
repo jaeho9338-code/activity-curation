@@ -393,6 +393,9 @@
 .tag-장학 { background: var(--green-bg); color: #0f7a43; }
 .tag-지자체 { background: #e6f4ff; color: #1d64c9; }
 .tag-봉사 { background: #fdeef4; color: #be185d; }
+.tag-체험단 { background: #fff1e6; color: #b45309; }
+.tag-혜택 { background: #e8f7f4; color: #0b7a6b; }
+.tag-new { background: var(--violet-chip); color: var(--violet); }
 .tag-major { background: var(--page); color: var(--ink-2); border: 1px solid var(--line-strong); }
 .dday {
   font-size: 0.78rem;
@@ -807,12 +810,12 @@
   border-color: var(--violet);
 }
 .ai-step.done {
-  color: var(--ok);
+  color: var(--green);
 }
 .ai-step.done .n {
-  background: var(--ok);
+  background: var(--green);
   color: #fff;
-  border-color: var(--ok);
+  border-color: var(--green);
 }
 .ai-error {
   margin: 14px 0 0;
@@ -899,3 +902,39 @@
 .bb-chip.b-ok .bb-count { background: var(--green); }
 .bb-chip.b-review .bb-count { background: var(--amber); }
 .bb-chip.b-near .bb-count { background: var(--violet); }
+
+/* 같은 기관 공고 묶음 */
+.org-group { display: flex; flex-direction: column; gap: 10px; }
+.org-more {
+  align-self: flex-start;
+  max-width: 100%;
+  margin: -2px 0 0 4px;
+  padding: 7px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.org-more:hover { border-color: var(--violet); color: var(--violet); }
+
+/* AI가 알아들은 조건 + 이어 말하기 */
+.ai-understood { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.ai-understood span {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--page);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-2);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.ai-note { margin: 0 0 12px; color: #b45c09; font-size: 0.84rem; }
+.ai-follow { display: flex; gap: 8px; margin-top: 16px; }
+.ai-follow .ai-input { flex: 1; min-width: 0; }
+.ai-follow .ai-btn { flex: none; }
+@media (max-width: 480px) { .ai-follow { flex-direction: column; } }

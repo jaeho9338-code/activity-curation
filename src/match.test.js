@@ -91,3 +91,11 @@ test("eligibility 배열 필드 하나가 null이어도 터지지 않는다", ()
   const partial = { parseStatus: "curated", eligibility: { ...base, grades: null } };
   expect(() => matchActivity(partial, { grade: 3 })).not.toThrow();
 });
+
+test("확인 필요 공고도 다른 지역인 게 분명하면 불가로 본다", () => {
+  const a = { parseStatus: "needs_review", eligibility: { regions: ["대구", "경상"] } };
+  expect(matchActivity(a, { region: "부산" }).status).toBe("ineligible");
+  expect(matchActivity(a, { region: "대구" }).status).toBe("review");
+  expect(matchActivity(a, { region: null }).status).toBe("review");
+  expect(matchActivity({ parseStatus: "needs_review", eligibility: { regions: [] } }, { region: "부산" }).status).toBe("review");
+});

@@ -4,6 +4,7 @@ import { matchActivity } from "../match";
 import { daysLeft, ddayLabel } from "../deadline";
 import { MAJORS, REGIONS, ENROLLMENTS } from "../data/activities";
 import Field from "../components/Field";
+import { categoryLabel } from "../constants";
 
 const STATUS_LABEL = {
   eligible: "지원 가능",
@@ -52,7 +53,7 @@ export default function DetailPage() {
     return (
       <div className="detail-page">
         <button className="back" onClick={() => navigate(-1)}>← 뒤로</button>
-        <p className="empty">공고를 찾을 수 없어요.</p>
+        <p className="empty">공고를 찾을 수 없어요. 마감됐거나 원문에서 내려간 공고일 수 있어요.</p>
       </div>
     );
   }
@@ -66,11 +67,11 @@ export default function DetailPage() {
       <button className="back" onClick={() => navigate(-1)}>← 뒤로</button>
       <div className="detail-card">
         <div className="modal-top">
-          <span className={"tag tag-" + item.category}>{item.category}</span>
+          <span className={"tag tag-" + item.category}>{categoryLabel(item.category)}</span>
           <span className={"dday" + (urgent ? " urgent" : "")}>{ddayLabel(item.deadline)}</span>
         </div>
         <h2 className="modal-title">{item.title}</h2>
-        <p className="modal-org">{[item.org, item.source, `마감 ${item.deadline}`].filter(Boolean).join(" · ")}</p>
+        <p className="modal-org">{[item.org, item.source, item.deadline ? `마감 ${item.deadline}` : "마감일 없음"].filter(Boolean).join(" · ")}</p>
 
         <div className={"modal-status status-" + item.status}>{STATUS_LABEL[item.status]}</div>
 

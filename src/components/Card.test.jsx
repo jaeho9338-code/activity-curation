@@ -59,3 +59,11 @@ test("별을 누르면 onToggleFav만 불리고 카드 열기(onOpen)로 번지�
   expect(onToggleFav).toHaveBeenCalledOnce();
   expect(onOpen).not.toHaveBeenCalled();
 });
+
+test("들어온 지 3일 안 된 공고에만 '새 공고'가 붙는다", () => {
+  const ago = (d) => new Date(Date.now() - d * 86400000).toISOString();
+  const { rerender } = render(<Card item={item({ collectedAt: ago(1) })} fav={false} onToggleFav={() => {}} onOpen={() => {}} />);
+  expect(screen.getByText("새 공고")).toBeInTheDocument();
+  rerender(<Card item={item({ collectedAt: ago(4) })} fav={false} onToggleFav={() => {}} onOpen={() => {}} />);
+  expect(screen.queryByText("새 공고")).toBeNull();
+});

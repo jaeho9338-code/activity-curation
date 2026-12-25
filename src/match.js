@@ -14,7 +14,12 @@
 export function matchActivity(activity, profile) {
   // 원문을 못 읽은 공고는 판정하지 않고 확인 필요로 보낸다.
   // eligibility가 없는 공고(수집기 이상 등)도 판정할 근거가 없으니 같이 확인 필요로 보낸다(터지지 않게).
+  // 단 지역은 규칙으로 읽은 값이라, 다른 지역 공고인 게 분명하면 확인할 것 없이 불가로 보낸다(부분 판정).
   if (activity.parseStatus === "needs_review" || !activity.eligibility) {
+    const regions = activity.eligibility?.regions;
+    if (profile.region != null && regions?.length && !regions.includes(profile.region)) {
+      return { status: "ineligible", failed: [{ label: "지역", req: regions.join("·"), mine: profile.region, near: false }] };
+    }
     return { status: "review", failed: [] };
   }
 

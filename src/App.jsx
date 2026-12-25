@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Routes, Route, Outlet } from "react-router-dom";
-import { CATEGORIES, DEFAULT_PROFILE } from "./constants";
+import { loadPrefs, savePrefs } from "./prefs";
 import { loadPostings } from "./data/loadPostings";
 import NavBar from "./components/NavBar";
 import HomePage from "./pages/HomePage";
@@ -11,11 +11,12 @@ import "./App.css";
 // App은 여러 화면이 공유하는 state를 갖고, 각 페이지에는 Outlet context(props)로 내려준다.
 // state = 여기서 바뀌는 값(내 소유), props = 페이지가 받아서 읽고 쓰는 통로.
 export default function App() {
-  const [profile, setProfile] = useState(DEFAULT_PROFILE);      // 입력 중(draft)
-  const [showScholarship, setShowScholarship] = useState(false);
+  const [prefs] = useState(loadPrefs);                          // 지난번에 쓰던 조건(이 브라우저에 저장된 것)
+  const [profile, setProfile] = useState(prefs.profile);        // 입력 중(draft)
+  const [showScholarship, setShowScholarship] = useState(prefs.showScholarship);
   const [query, setQuery] = useState("");
-  const [applied, setApplied] = useState({ profile: DEFAULT_PROFILE, showScholarship: false, query: "" }); // "찾기" 누른 시점
-  const [cats, setCats] = useState(() => new Set(CATEGORIES));
+  const [applied, setApplied] = useState({ profile: prefs.profile, showScholarship: prefs.showScholarship, query: "" }); // "찾기" 누른 시점
+  const [cats, setCats] = useState(prefs.cats);
   const [favOnly, setFavOnly] = useState(false);
   const [sortBy, setSortBy] = useState("deadline");
   const [favorites, setFavorites] = useState(() => {
@@ -33,6 +34,10 @@ export default function App() {
       .catch(setLoadError)
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    savePrefs({ profile: applied.profile, showScholarship: applied.showScholarship, cats });
+  }, [applied, cats]);
 
   const setField = (key, value) => setProfile((p) => ({ ...p, [key]: value }));
   const runSearch = () => setApplied({ profile, showScholarship, query });
@@ -70,7 +75,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <NavBar favCount={favorites.size} />
+      <NavBar favCount={loading ? favorites.size : postings.filter((p) => favorites.has(p.id)).length} />
       <Routes>
         <Route element={<Outlet context={ctx} />}>
           <Route path="/" element={<HomePage />} />

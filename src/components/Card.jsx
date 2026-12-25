@@ -1,4 +1,8 @@
 import { daysLeft, ddayLabel } from "../deadline";
+import { categoryLabel } from "../constants";
+
+// 들어온 지 3일이 안 된 공고에 "새 공고" 표시를 단다.
+const isNew = (at) => !!at && Date.now() - new Date(at) < 3 * 86400000;
 
 // 카드 하단에 보여줄 한 줄(상태별로 다르게)
 function reasonText(item) {
@@ -20,8 +24,9 @@ export default function Card({ item, fav, onToggleFav, onOpen }) {
     <article className="card" onClick={onOpen}>
       <div className="card-top">
         <div className="card-top-left">
-          <span className={"tag tag-" + item.category}>{item.category}</span>
+          <span className={"tag tag-" + item.category}>{categoryLabel(item.category)}</span>
           {item.majorCorp && <span className="tag tag-major">대기업</span>}
+          {isNew(item.collectedAt) && <span className="tag tag-new">새 공고</span>}
         </div>
         <div className="card-top-right">
           <span className={"dday" + (urgent ? " urgent" : "")}>{ddayLabel(item.deadline)}</span>

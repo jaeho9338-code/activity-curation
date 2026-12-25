@@ -3,7 +3,7 @@ import { useOutletContext, useNavigate } from "react-router-dom";
 import { splitByMatch } from "../match";
 import { matchesQuery } from "../search";
 import { daysLeft, isPast } from "../deadline";
-import { CATEGORIES } from "../constants";
+import { CATEGORIES, categoryLabel } from "../constants";
 import ConditionPanel from "../components/ConditionPanel";
 import ResultSection from "../components/ResultSection";
 import Card from "../components/Card";
@@ -64,7 +64,7 @@ export default function HomePage() {
         <section className="results">
           <div className="filters">
             {CATEGORIES.map((cat) => (
-              <button key={cat} className={"chip" + (c.cats.has(cat) ? " on" : "")} onClick={() => c.toggleCat(cat)}>{cat}</button>
+              <button key={cat} className={"chip" + (c.cats.has(cat) ? " on" : "")} aria-pressed={c.cats.has(cat)} onClick={() => c.toggleCat(cat)}>{categoryLabel(cat)}</button>
             ))}
             <button className={"chip fav-chip" + (c.favOnly ? " on" : "")} onClick={() => c.setFavOnly((f) => !f)}>★ 즐겨찾기만</button>
           </div>

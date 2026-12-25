@@ -15,12 +15,15 @@ export async function loadPostings() {
   return rows.map(fromRow);
 }
 
+// 화면이 쓰는 칸만 받는다. 순서를 정하지 않으면 페이지 사이로 공고가 겹치거나 빠진다.
+const COLUMNS = "id,title,org,category,track,source,url,deadline,posted_at,created_at,parse_status,eligibility";
+
 // 한 페이지를 받되, 일시적 네트워크 실패(모바일 끊김·순간 blip)로 전체 로드가 죽지 않게 몇 번 재시도한다.
 // 매번 3.6MB를 4번 나눠 받는 구조라, 재시도 없이 한 요청만 실패해도 화면이 "load failed"로 죽던 걸 막는다.
 async function fetchPage(from, step, tries = 3) {
   for (let attempt = 1; ; attempt++) {
     try {
-      const { data, error } = await supabase.from("postings").select("*").range(from, from + step - 1);
+      const { data, error } = await supabase.from("postings").select(COLUMNS).order("id").range(from, from + step - 1);
       if (error) throw error;
       return data;
     } catch (e) {
