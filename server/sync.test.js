@@ -51,7 +51,8 @@ test("목록에서 사라진 공고를 찾되, 절반 넘게 사라지면 소스
 
 test("총 건수만큼 받았을 때만 끝까지 받은 것으로 본다", () => {
   assert.ok(isComplete(4159, 4159));
-  assert.ok(isComplete(4150, 4159));
+  assert.ok(!isComplete(4150, 4159));
+  assert.ok(isComplete(4150, 4159, 0.01));
   assert.ok(!isComplete(4000, 4159)); // 중간에 끊김
   assert.ok(!isComplete(0, 0)); // 빈 응답
   assert.ok(!isComplete(100, undefined));

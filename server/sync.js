@@ -66,9 +66,10 @@ export function planSync(existing, collected, today) {
   return { inserts, updates, removes, stats };
 }
 
-// 목록을 정말 끝까지 받았는지. 총 건수를 알고, 그만큼(받는 사이 바뀐 몇 건은 봐줌) 실제로 봤을 때만 참이다.
-export function isComplete(seenCount, totalCount) {
-  return totalCount > 0 && seenCount >= totalCount * 0.99;
+// 목록을 정말 끝까지 받았는지. 총 건수를 알고 그만큼 실제로 봤을 때만 참이다.
+// slack은 받는 사이 바뀌는 몇 건을 봐주는 비율. 지우기 전에 하나씩 다시 확인하는 소스에만 준다.
+export function isComplete(seenCount, totalCount, slack = 0) {
+  return totalCount > 0 && seenCount >= totalCount * (1 - slack);
 }
 
 // 원문 목록에서 사라진 공고. listed는 이번에 목록에서 본 모든 주소. 한 번에 너무 많이 사라지면(절반 넘게)

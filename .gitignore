@@ -25,3 +25,6 @@ dist-ssr
 .env
 .vercel
 .env*
+
+# Desktop 동기화가 만드는 복사본
+* 2.*

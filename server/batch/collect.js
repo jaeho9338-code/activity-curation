@@ -263,7 +263,7 @@ async function collectLinkareer() {
     }
     total += typeTotal;
   }
-  return { rows, listed, dropped, complete: complete && isComplete(listed.size, total) };
+  return { rows, listed, dropped, complete: complete && isComplete(listed.size, total, 0.01) };
 }
 
 // 링커리어 공고의 카테고리. 받지 않을 것이면 null.
@@ -285,11 +285,11 @@ function linkareerCategory(it, t) {
 // 활동·혜택·장학은 제목과 중분류로 나눈다(policy.js).
 async function collectYouthcenter() {
   const rows = [], listed = new Set();
-  let total = 0;
+  let total = 0, complete = true;
   for (let p = 1; p <= YOUTHCENTER_MAX_PAGES; p++) {
     let items, totalCount;
     try { ({ items, totalCount } = await tryPage(() => youthcenter.fetchList(p, 100, today))); }
-    catch (e) { console.log(`온통청년: 목록(페이지 ${p}) 요청 실패(${e.message}), 여기까지만 수집`); break; }
+    catch (e) { console.log(`온통청년: 목록(페이지 ${p}) 요청 실패(${e.message}), 여기까지만 수집`); complete = false; break; }
     total = totalCount;
     for (const it of items) {
       listed.add(it.sourceUrl);
@@ -302,7 +302,7 @@ async function collectYouthcenter() {
     if (p * 100 >= totalCount) break;
     await sleep(300);
   }
-  return { rows, listed, complete: isComplete(listed.size, total) };
+  return { rows, listed, complete: complete && isComplete(listed.size, total) };
 }
 
 // 한국장학재단: 월 1회 갱신 스냅샷(1,850건). 성적·소득 기준이 자유문장이라 규칙으로 못 뽑아
