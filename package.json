@@ -11,12 +11,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@google/genai": "^2.13.0",
-    "@supabase/supabase-js": "^2.110.5",
+    "@google/genai": "^2.32.0",
+    "@supabase/supabase-js": "^2.121.0",
     "dotenv": "^16.4.5",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
-    "react-router-dom": "^7.18.1"
+    "react-router-dom": "^7.18.8"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^7.0.0",
