@@ -29,3 +29,24 @@ test("빈 값·null이면 무관(빈 배열)", () => {
   assert.deepEqual(deriveEnrollment(""), []);
   assert.deepEqual(deriveEnrollment(null), []);
 });
+
+import { deriveRegions, parseDeadline, isClosed } from "./youthcenter.js";
+test("2026년 개편된 지역 코드를 읽는다", () => {
+  assert.deepEqual(deriveRegions("51110,51130"), ["강원"]);
+  assert.deepEqual(deriveRegions("52111"), ["전라"]);
+  assert.deepEqual(deriveRegions("12110").sort(), ["광주", "전라"]);
+  assert.deepEqual(deriveRegions("26410"), ["부산"]);
+  assert.deepEqual(deriveRegions("11,26,27,28,30,31,36,41,43,47,51,52"), []); // 사실상 전국
+});
+test("여러 회차면 가장 늦은 마감을 쓴다", () => {
+  assert.equal(parseDeadline("20260101 ~ 20261231\\N20270101 ~ 20271231"), "2027-12-31");
+  assert.equal(parseDeadline(""), null);
+});
+test("마감 코드·끝난 사업·제목의 접수 마감을 알아본다", () => {
+  const t = "2026-12-25";
+  assert.ok(isClosed({ aplyPrdSeCd: "0057003", plcyNm: "청년 창업아카데미 운영" }, t));
+  assert.ok(isClosed({ aplyPrdSeCd: "0057002", bizPrdEndYmd: "20251231", plcyNm: "x" }, t));
+  assert.ok(isClosed({ aplyPrdSeCd: "0057002", plcyNm: "(접수 마감)2026년 11기 광주 청년 통장" }, t));
+  assert.ok(isClosed({ aplyPrdSeCd: "0057002", plcyNm: "(마감) [남구] NCS 무료 강의" }, t));
+  assert.ok(!isClosed({ aplyPrdSeCd: "0057002", bizPrdEndYmd: "20261231", plcyNm: "보호종료아동 자립지원" }, t));
+});

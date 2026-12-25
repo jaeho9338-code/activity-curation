@@ -30,6 +30,7 @@ function hasBoundary(text, keyword) {
 const BIG_TYPES = new Set(["대기업", "중견기업"]);
 export function isMajorCorp(org, orgType = "") {
   const t = org || "";
+  if (/어학원|ENGLISH|영어캠프/i.test(t)) return false; // "SK어학원"처럼 이름만 겹치는 곳
   if (BIG_TYPES.has(orgType) && !/아카데미|학원$/.test(t)) return true;
   if (orgType === "공공기관/공기업" && /공사|공단|진흥원|한국[가-힣]+원(\s|$)/.test(t)) return true;
   return MAJOR_CORPS.some((c) => hasBoundary(t, c));

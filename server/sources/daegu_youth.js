@@ -14,9 +14,11 @@ async function getHtml(url) {
   return res.text();
 }
 
-// "2026.09.18.(금)~2026.10.2.(목)" 같은 문장에서 날짜를 모두 찾아 마지막(종료일)을 YYYY-MM-DD로 반환.
-function lastDate(text) {
-  const matches = [...(text || "").matchAll(/(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})/g)];
+// "접수기간 : 2026.09.18.(금)~2026.10.2.(목) 진행기간 : ..."에서 접수 끝나는 날을 YYYY-MM-DD로 반환.
+// 진행기간까지 보면 행사 끝나는 날이 마감으로 잡힌다. 접수기간이 없으면 마감을 모르는 것(null)으로 둔다.
+export function applyEnd(text) {
+  const apply = (text || "").match(/접수\s*기간\s*:?\s*([\s\S]*?)(?=진행\s*기간|$)/)?.[1];
+  const matches = [...(apply || "").matchAll(/(\d{4})[.-]\s*(\d{1,2})[.-]\s*(\d{1,2})/g)];
   if (!matches.length) return null;
   const [, y, m, d] = matches[matches.length - 1];
   return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
@@ -33,7 +35,7 @@ export async function fetchList(page = 1) {
     // 제목 앞에 [공지][센터사업] 같은 분류 태그가 붙어와서, 실제 제목만 남기게 걷어낸다.
     const title = $(li).find("p.tit1").text().replace(/\s+/g, " ").replace(/^(\[[^\]]*\]\s*)+/, "").trim();
     const period = $(li).find("span.txt1").text().replace(/\s+/g, " ").trim();
-    items.push({ num, title, period, deadline: lastDate(period), sourceUrl: `${BASE}/board/${href}` });
+    items.push({ num, title, period, deadline: applyEnd(period), sourceUrl: `${BASE}/board/notice.asp?num=${num}&pmode=VIEW&board=notice` }); // href엔 목록 페이지 번호가 섞여 글이 밀릴 때마다 주소가 바뀐다
   });
   return items;
 }

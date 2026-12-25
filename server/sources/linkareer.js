@@ -41,7 +41,8 @@ function isNoise(categories) {
 
 // 한 유형의 한 페이지. 반환: { totalCount, items:[{ id, title, org, deadline, forUniv, isNoise, sourceUrl }] }
 export async function fetchList(activityTypeID, page = 1, pageSize = 20) {
-  const q = `{ activities(filterBy:{activityTypeID:${activityTypeID}}, pagination:{page:${page},pageSize:${pageSize}}) { totalCount nodes { id title recruitCloseAt organizationName organizationType targets { name } categories { name } } } }`;
+  // 기본 정렬(추천순)은 부를 때마다 순서가 달라 페이지 사이로 매번 5%쯤 빠졌다(2062건 중 1971·1935건, 2026-12). 등록순으로 고정한다.
+  const q = `{ activities(filterBy:{activityTypeID:${activityTypeID}}, orderBy:{field:CREATED_AT,direction:DESC}, pagination:{page:${page},pageSize:${pageSize}}) { totalCount nodes { id title createdAt recruitCloseAt organizationName organizationType targets { name } categories { name } } } }`;
   const { activities } = await gql(q);
   const items = activities.nodes.map((n) => ({
     id: n.id,
@@ -50,11 +51,22 @@ export async function fetchList(activityTypeID, page = 1, pageSize = 20) {
     // 올린 쪽이 직접 고른 기관 유형(동아리/학생자치단체·대기업·중견기업·공공기관/공기업 등).
     orgType: n.organizationType || "",
     deadline: n.recruitCloseAt ? new Date(Number(n.recruitCloseAt)).toISOString().slice(0, 10) : null,
+    postedAt: n.createdAt ? new Date(Number(n.createdAt)).toISOString().slice(0, 10) : null,
     forUniv: isForUniv(n.targets),
     isNoise: isNoise(n.categories),
     sourceUrl: `https://linkareer.com/activity/${n.id}`,
   }));
   return { totalCount: activities.totalCount, items };
+}
+
+// 목록에서 사라진 글이 정말 내려갔는지 확인한다. 지워진 글은 상태 코드 500에 제목 자리엔 사이트 이름만 나온다(실측).
+// 막혔거나(403·429) 제목을 못 읽으면 false = 남겨 둔다.
+export async function isRemoved(url) {
+  const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(20000) });
+  if (res.status === 404 || res.status === 410) return true;
+  if (res.status === 403 || res.status === 429) return false;
+  const title = (await res.text()).match(/<title>([^<]*)/)?.[1] || "";
+  return /^\s*링커리어 LINKareer/.test(title);
 }
 
 export function toRaw(item, category) {

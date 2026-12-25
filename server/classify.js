@@ -1,5 +1,5 @@
-// 대외활동 공고를 화면 카테고리(대외활동·봉사·동아리)로 다시 나눈다.
-// 동아리는 지우지 않고(총망라) 기본 숨김 카테고리로 보낸다. 봉사는 대외활동과 따로 본다.
+// 대외활동 공고를 대외활동·봉사·체험단·동아리로 다시 나눈다.
+// 동아리는 수집기가 버린다(사용자 결정 2026-12). 체험단은 지우지 않고 기본 꺼진 카테고리로 보낸다.
 import { isClubNoise } from "./noiseFilter.js";
 
 // 기관이 역할을 정해 뽑는 프로그램 신호. 링커리어 '동아리/서포터즈' 유형(2)에서 이게 있으면 대외활동으로 남긴다.
@@ -23,4 +23,15 @@ export function classifyActivity(title, org = "", linkareerType = null) {
   if (VOLUNTEER.test(title || "")) return "봉사";
   if (linkareerType === 2 && !PROGRAM.test(title || "")) return "동아리";
   return "대외활동";
+}
+
+// 제품을 써 보고 SNS에 올리는 홍보성 모집(체험단·숏폼 크리에이터 등). 대외활동 목록의 약 15%를 차지했다(2026-12).
+// 대기업·공공기관·재단이 여는 것과 기자단은 남긴다.
+const PROMO = /체험단|리뷰단|서평단|필사단|리뷰어|크리에이터|숏폼|쇼츠|릴스|UGC|협찬|인플루언서|인스타그램|인스타\s|블로거|블로그|콘플루언서/i;
+const PROMO_KEEP = /기자단|공모|봉사|인턴/;
+const PUBLIC_ORG = /[시군구도]$|시청|구청|군청|도청|공사|공단|진흥원|재단|센터|박물관|미술관|도서관|교육청|대학교|협회|위원회|연구원|부$|처$|청$/;
+export function isBrandPromo(title, org = "", { major = false, orgType = "" } = {}) {
+  const t = title || "";
+  if (major || !PROMO.test(t) || PROMO_KEEP.test(t)) return false;
+  return !/공공기관|비영리|대기업|중견/.test(orgType) && !PUBLIC_ORG.test((org || "").trim());
 }

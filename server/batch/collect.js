@@ -3,6 +3,7 @@
 // service key 로 쓰므로 손 붙여넣기 불필요. url 유일키(같은 소스 중복) + 제목 정규화(소스 간 중복) 두 겹으로 막는다.
 //   node batch/collect.js
 import "dotenv/config";
+import { writeFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import * as contestkorea from "../sources/contestkorea.js";
 import * as wevity from "../sources/wevity.js";
@@ -15,14 +16,16 @@ import * as linkareer from "../sources/linkareer.js";
 import * as youthcenter from "../sources/youthcenter.js";
 import * as scholarship from "../sources/scholarship.js";
 import { deriveRegionFromDistrict } from "../regionLookup.js";
-import { isClubNoise, isResultAnnouncement, isJobPosting, isFinanceSales } from "../noiseFilter.js";
+import { isClubNoise, isFinanceSales } from "../noiseFilter.js";
 import { isMajorCorp } from "../majorCorp.js";
-import { classifyActivity } from "../classify.js";
-import { DedupIndex } from "../dedupe.js";
+import { classifyActivity, isBrandPromo } from "../classify.js";
+import { policyCategory, boardCategory } from "../policy.js";
+import { titleDeadline } from "../boards.js";
+import { planSync, findMissing } from "../sync.js";
 import { purgeExpired } from "../scripts/purge-expired.js";
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
-const today = new Date().toISOString().slice(0, 10);
+const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); // 한국 날짜
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // 놓침 방지 자동화(총망라): 페이지 수를 손으로 안 정하고, "마감 지난 게 연속 N건 나오면 그 소스는 그만 긁는다"로
@@ -34,11 +37,10 @@ const CONSECUTIVE_EXPIRED_STOP = 30;
 // 범위(863/1,026건 살아있음 확인)라 실행 시간도 감당 가능한 선에서 잡았다.
 const HARD_MAX_PAGES = 15;
 // 온통청년은 상세페이지 요청 없이 한 콜에 100건씩 오는 가벼운 API라 위 상한(느린 소스 기준)을 그대로
-// 적용하면 안 된다. 실측(2649건, 20260721)보다 넉넉하게 40페이지(4000건)까지 열어둔다.
-const YOUTHCENTER_MAX_PAGES = 40;
+// 적용하면 안 된다. 40페이지로 뒀더니 4159건(2026-12)에서 잘려, 100페이지까지 열고 진짜 종료는 totalCount로 한다.
+const YOUTHCENTER_MAX_PAGES = 100;
 // 링커리어도 온통청년처럼 목록 한 방에 다 오는 가벼운 API(건당 상세요청 없음)라, 콘코용 15페이지 상한을
-// 적용하면 안 된다. 게다가 기본 정렬이 등록순이 아니라 추천/노출순이라, 앞 300건만 긁으면 뒤에 있는 굵직한
-// 공고(예: 네이버 AI 디깅클럽 #582)를 통째로 놓친다(총망라 위배). 실측 유형별 총건수(614/801/1081)를
+// 적용하면 안 된다. 실측 유형별 총건수(614/801/1081)를
 // 다 담게 넉넉히 30페이지(pageSize 100 = 3000건)까지 열고, 진짜 종료는 totalCount 도달로 한다.
 const LINKAREER_MAX_PAGES = 30;
 const LINKAREER_PAGE_SIZE = 100;
@@ -47,13 +49,6 @@ const base = { grades: [], majors: [], regions: [], enrollment: [], incomeMax: n
 // 마감일 문자열(YYYY-MM-DD)이 오늘보다 이전이면 지난 것. null(상시)은 안 지난 것으로 본다.
 function isExpired(deadline) {
   return !!deadline && deadline < today;
-}
-
-// 소스 간 중복 판별용 제목 정규화: 괄호 기호만 벗기고 안 내용은 남긴다(기호·공백 제거, 소문자화).
-// 대괄호 안 내용을 통째로 지우면 "[부산] OO 공모전"과 "[서울] OO 공모전"처럼 지역만 다른 서로 다른
-// 공고가 같은 서명으로 뭉쳐 하나가 놓칠 수 있다(총망라 원칙과 충돌). 괄호만 벗겨 내용은 지킨다.
-function sig(title) {
-  return (title || "").replace(/[[\]()]/g, "").replace(/[^0-9a-z가-힣]/gi, "").toLowerCase();
 }
 
 // 주최기관명에 지자체 신호가 있으면 true. 완벽한 판별은 불가능하다(예: 기초자치단체명 전부는 못 커버).
@@ -156,7 +151,7 @@ async function collectBusan() {
     for (const it of list) {
       // 지역(부산)이 확실하고 대학생 대상이라 판정 가능(curated). 학년·전공 등 세부는 원문 확인 몫이지만,
       // 안 읽은 조건은 무관으로 두는 부분판정 원칙상 공고 전체를 확인필요로 묶지 않는다(부산 유저=가능, 타지역=불가).
-      rows.push({ title: it.title, org: it.dept, category: "지자체", track: "activity", source: "부산청년플랫폼", url: it.sourceUrl, deadline: null, posted_at: it.postedAt || today, parse_status: "curated", eligibility: { ...base, regions: ["부산"], forUniv: true, text: `담당: ${it.dept}` } });
+      rows.push({ title: it.title, org: it.dept, category: boardCategory(it.title), track: "activity", source: "부산청년플랫폼", url: it.sourceUrl, deadline: titleDeadline(it.title, it.postedAt), posted_at: it.postedAt || null, parse_status: "curated", eligibility: { ...base, regions: ["부산"], forUniv: true, text: `담당: ${it.dept}` } });
     }
     await sleep(300);
   }
@@ -174,7 +169,7 @@ async function collectSeoul() {
     if (!list.length) break;
     for (const it of list) {
       // 지역(서울) 확실 + 대학생 대상이라 판정 가능(curated). 부분판정 원칙(위 부산과 동일).
-      rows.push({ title: it.title, org: "서울시", category: "지자체", track: "activity", source: "서울청년몽땅정보통", url: it.sourceUrl, deadline: null, posted_at: today, parse_status: "curated", eligibility: { ...base, regions: ["서울"], forUniv: true, text: "" } });
+      rows.push({ title: it.title, org: "서울시", category: boardCategory(it.title), track: "activity", source: "서울청년몽땅정보통", url: it.sourceUrl, deadline: titleDeadline(it.title, it.postedAt), posted_at: it.postedAt, parse_status: "curated", eligibility: { ...base, regions: ["서울"], forUniv: true, text: "" } });
     }
     await sleep(300);
   }
@@ -196,7 +191,7 @@ async function collectPohang() {
     catch (e) { console.log(`포항: 목록(페이지 ${p}) 요청 실패(${e.message}), 여기까지만 수집`); break; }
     if (!list.length) break;
     for (const it of list) {
-      rows.push({ title: it.title, org: "포항청춘센터", category: "지자체", track: "activity", source: "포항청춘센터", url: it.sourceUrl, deadline: null, posted_at: it.postedAt || today, parse_status: "curated", eligibility: { ...base, regions: DAEGU_GYEONGBUK_REGIONS, forUniv: true, text: "" } });
+      rows.push({ title: it.title, org: "포항청춘센터", category: boardCategory(it.title), track: "activity", source: "포항청춘센터", url: it.sourceUrl, deadline: titleDeadline(it.title, it.postedAt), posted_at: it.postedAt || null, parse_status: "curated", eligibility: { ...base, regions: DAEGU_GYEONGBUK_REGIONS, forUniv: true, text: "" } });
     }
     await sleep(300);
   }
@@ -213,98 +208,97 @@ async function collectGyeongbuk() {
     catch (e) { console.log(`경북: 목록(페이지 ${p}) 요청 실패(${e.message}), 여기까지만 수집`); break; }
     if (!list.length) break;
     for (const it of list) {
-      rows.push({ title: it.title, org: it.org, category: "지자체", track: "activity", source: "경북청년포털", url: it.sourceUrl, deadline: it.deadline, posted_at: today, parse_status: "curated", eligibility: { ...base, regions: DAEGU_GYEONGBUK_REGIONS, forUniv: true, text: `${it.target} ${it.content}`.replace(/\s+/g, " ").trim().slice(0, 500) } });
+      rows.push({ title: it.title, org: it.org, category: policyCategory(it.title), track: "activity", source: "경북청년포털", url: it.sourceUrl, deadline: it.deadline, posted_at: null, parse_status: "curated", eligibility: { ...base, regions: DAEGU_GYEONGBUK_REGIONS, forUniv: true, text: `${it.target} ${it.content}`.replace(/\s+/g, " ").trim().slice(0, 500) } });
     }
     await sleep(300);
   }
   return rows;
 }
 
-// 대구광역시 청년센터 공지: 부산청년플랫폼의 대구 대응. 부산·서울과 달리 마감일(접수기간)이 있고 게시판이
-// 몇 년치 과거 공지까지 쌓여 있어(실측: 30페이지도 안 끝남), 절대 상한만으로는 옛 공지까지 다 긁게 된다.
-// 마감 지난 게 연속으로 나오면 멈추는 콘코 방식을 여기도 적용한다(상시=null은 안 지난 것으로 봐 카운트 리셋).
+// 대구광역시 청년센터 공지: 부산청년플랫폼의 대구 대응. 등록일이 어디에도 없어 오래된 글을 가릴 수 없으니
+// 최근 글(3페이지 24건, 약 한 달 치)만 본다. 접수기간이 있으면 마감으로 쓴다.
 async function collectDaegu() {
   const rows = [];
-  let consecutiveExpired = 0;
-  for (let p = 1; p <= HARD_MAX_PAGES; p++) {
+  for (let p = 1; p <= 3; p++) {
     let list;
     try { list = await daegu.fetchList(p); }
     catch (e) { console.log(`대구: 목록(페이지 ${p}) 요청 실패(${e.message}), 여기까지만 수집`); break; }
     if (!list.length) break;
-    let stop = false;
     for (const it of list) {
-      consecutiveExpired = isExpired(it.deadline) ? consecutiveExpired + 1 : 0;
-      if (consecutiveExpired >= CONSECUTIVE_EXPIRED_STOP) { stop = true; break; }
-      rows.push({ title: it.title, org: "대구청년센터", category: "지자체", track: "activity", source: "대구청년센터", url: it.sourceUrl, deadline: it.deadline, posted_at: today, parse_status: "curated", eligibility: { ...base, regions: DAEGU_GYEONGBUK_REGIONS, forUniv: true, text: it.period } });
+      rows.push({ title: it.title, org: "대구청년센터", category: boardCategory(it.title), track: "activity", source: "대구청년센터", url: it.sourceUrl, deadline: it.deadline, posted_at: null, parse_status: "curated", eligibility: { ...base, regions: DAEGU_GYEONGBUK_REGIONS, forUniv: true, text: it.period } });
     }
-    if (stop) { console.log(`대구: 연속 마감 ${CONSECUTIVE_EXPIRED_STOP}건, 페이지 ${p}에서 중단`); break; }
     await sleep(300);
   }
   return rows;
 }
 
+// 목록 API 한 페이지를 최대 3번 시도한다. 한 페이지만 빠져도 그 안의 공고가 '내려간 것'처럼 보이기 때문이다.
+async function tryPage(fn) {
+  for (let k = 1; ; k++) {
+    try { return await fn(); } catch (e) { if (k === 3) throw e; await sleep(1500 * k); }
+  }
+}
+
+// 반환: { rows, listed(목록에서 본 모든 주소), complete(끝까지 다 받았는지) }. 다 받았을 때만 내려간 공고를 정리한다.
 async function collectLinkareer() {
-  const rows = [];
+  const rows = [], listed = new Set(), dropped = new Set();
+  let complete = true;
   for (const t of linkareer.TYPES) {
-    let consecutiveExpired = 0;
     for (let p = 1; p <= LINKAREER_MAX_PAGES; p++) {
       let items, totalCount;
-      try { ({ items, totalCount } = await linkareer.fetchList(t.id, p, LINKAREER_PAGE_SIZE)); }
-      catch (e) { console.log(`링커리어(유형${t.id}): 목록(페이지 ${p}) 요청 실패(${e.message}), 여기까지만 수집`); break; }
-      let stop = false;
+      try { ({ items, totalCount } = await tryPage(() => linkareer.fetchList(t.id, p, LINKAREER_PAGE_SIZE))); }
+      catch (e) { console.log(`링커리어(유형${t.id}): 목록(페이지 ${p}) 요청 실패(${e.message}), 여기까지만 수집`); complete = false; break; }
       for (const it of items) {
-        consecutiveExpired = isExpired(it.deadline) ? consecutiveExpired + 1 : 0;
-        if (consecutiveExpired >= CONSECUTIVE_EXPIRED_STOP) { stop = true; break; }
-        if (!it.forUniv) continue; // 청소년 전용 등 대학생 대상 아니면 수집 제외
-        if (it.isNoise) continue; // 친목·스포츠레저 캐주얼 동아리(이력에 안 맞음) 제외
-        // 공모전은 누가 올렸든 누구나 참가할 수 있어 남긴다(학교 사업단이 기관 유형을 동아리로 잘못 고르는 경우가 있음).
-        if (it.orgType === "동아리/학생자치단체" && t.category !== "공모전") continue; // 올린 쪽이 동아리라고 밝힌 것. 동아리는 아예 안 받는다(사용자 결정 2026-12)
-        if (isFinanceSales(it.title, it.org)) continue; // 보험·자산관리 영업조직의 금융 스쿨류
-        if (isClubNoise(`${it.title} ${it.org || ""}`)) continue; // 제목 기반: 동아리·소모임·스터디 부원 모집 제외(공모전·서포터즈·지원사업은 예외)
+        listed.add(it.sourceUrl);
+        const category = linkareerCategory(it, t);
+        if (!category) { dropped.add(it.sourceUrl); continue; }
         const parseStatus = isLocalGovOrg(it.org) ? "needs_review" : "curated";
-        // 대외활동 유형은 봉사·동아리를 따로 떼어낸다(동아리는 기본 숨김 카테고리).
-        const category = t.category === "대외활동" ? classifyActivity(it.title, it.org, t.id) : t.category;
-        if (category === "동아리") continue;
-        rows.push({ title: it.title, org: it.org, category, track: "activity", source: "링커리어", url: it.sourceUrl, deadline: it.deadline, posted_at: today, parse_status: parseStatus, eligibility: { ...base, regions: deriveRegionFromDistrict(`${it.title} ${it.org || ""}`), forUniv: true, majorCorp: isMajorCorp(it.org, it.orgType), text: "" } });
+        rows.push({ title: it.title, org: it.org, category, track: "activity", source: "링커리어", url: it.sourceUrl, deadline: it.deadline, posted_at: it.postedAt, parse_status: parseStatus, eligibility: { ...base, regions: deriveRegionFromDistrict(`${it.title} ${it.org || ""}`), forUniv: true, majorCorp: isMajorCorp(it.org, it.orgType), text: "" } });
       }
-      if (stop) { console.log(`링커리어(유형${t.id}): 연속 마감 ${CONSECUTIVE_EXPIRED_STOP}건, 페이지 ${p}에서 중단`); break; }
       if (p * LINKAREER_PAGE_SIZE >= totalCount) break;
       await sleep(300);
     }
   }
-  return rows;
+  return { rows, listed, dropped, complete };
+}
+
+// 링커리어 공고의 카테고리. 받지 않을 것이면 null.
+function linkareerCategory(it, t) {
+  if (!it.forUniv) return null; // 청소년 전용 등 대학생 대상 아니면 수집 제외
+  if (it.isNoise) return null; // 친목·스포츠레저 캐주얼 동아리(이력에 안 맞음) 제외
+  if (isFinanceSales(it.title, it.org)) return null; // 보험·자산관리 영업조직의 금융 스쿨류
+  // 올린 쪽이 동아리라고 밝힌 것. 동아리는 아예 안 받는다(사용자 결정 2026-12).
+  // 공모전은 누가 올렸든 누구나 참가할 수 있어 남긴다(학교 사업단이 기관 유형을 동아리로 잘못 고르는 경우가 있음).
+  if (it.orgType === "동아리/학생자치단체" && t.category !== "공모전") return null;
+  if (isClubNoise(`${it.title} ${it.org || ""}`)) return null; // 제목 기반: 동아리·소모임·스터디 부원 모집
+  if (t.category !== "대외활동") return t.category;
+  const c = classifyActivity(it.title, it.org, t.id);
+  if (c === "동아리") return null;
+  return c === "대외활동" && isBrandPromo(it.title, it.org, { major: isMajorCorp(it.org, it.orgType), orgType: it.orgType }) ? "체험단" : c;
 }
 
 // 온통청년: 지역이 이미 구조 필드로 와서(실측 확인) 규칙만으로 충분 - needs_review로 낮추지 않는다.
-// 중분류(mclsfNm)가 "교육비지원"이면 장학 성격이라 카테고리를 장학으로, 나머지는 지자체로 둔다.
-function youthcenterCategory(mclsfNm) {
-  return mclsfNm === "교육비지원" ? "장학" : "지자체";
-}
-
+// 활동·혜택·장학은 제목과 중분류로 나눈다(policy.js).
 async function collectYouthcenter() {
-  const rows = [];
-  let consecutiveExpired = 0;
+  const rows = [], listed = new Set();
+  let complete = true;
   for (let p = 1; p <= YOUTHCENTER_MAX_PAGES; p++) {
     let items, totalCount;
-    try { ({ items, totalCount } = await youthcenter.fetchList(p, 100)); }
-    catch (e) { console.log(`온통청년: 목록(페이지 ${p}) 요청 실패(${e.message}), 여기까지만 수집`); break; }
+    try { ({ items, totalCount } = await tryPage(() => youthcenter.fetchList(p, 100, today))); }
+    catch (e) { console.log(`온통청년: 목록(페이지 ${p}) 요청 실패(${e.message}), 여기까지만 수집`); complete = false; break; }
     if (!items.length) break;
-    let stop = false;
     for (const it of items) {
-      consecutiveExpired = isExpired(it.deadline) ? consecutiveExpired + 1 : 0;
-      if (consecutiveExpired >= CONSECUTIVE_EXPIRED_STOP) { stop = true; break; }
-      // enrollment: 참여제외대상에 "재학생"이 있으면 졸업예정만(실측 확인). forUniv는 그대로 true로
-      // 두고(온통청년 자체가 청년정책 포털이라 대학생도 기본 대상), enrollment로 더 좁힌다.
+      listed.add(it.sourceUrl);
+      // enrollment: 참여제외대상에 "재학생"이 있으면 휴학·졸업예정만(실측 확인).
       // 지역: zipCd에서 온 것(it.regions) + 제목·기관명에서 뽑은 것을 합친다. zipCd가 비어 무관([])으로
-      // 오는 경우가 많아, "광주청년..." 같은 제목의 지자체 정책이 전국으로 잘못 뜨는 걸 제목으로 보완한다.
+      // 오는 경우가 있어, "광주청년..." 같은 제목의 지자체 정책이 전국으로 잘못 뜨는 걸 제목으로 보완한다.
       const regions = [...new Set([...it.regions, ...deriveRegionFromDistrict(`${it.title} ${it.org || ""}`)])];
-      rows.push({ title: it.title, org: it.org, category: youthcenterCategory(it.mclsfNm), track: "activity", source: "온통청년", url: it.sourceUrl, deadline: it.deadline, posted_at: today, parse_status: "curated", eligibility: { ...base, regions, enrollment: it.enrollment, forUniv: true, text: it.text.slice(0, 300) } });
+      rows.push({ closed: it.closed, title: it.title, org: it.org, category: policyCategory(it.title, it.mclsfNm), track: "activity", source: "온통청년", url: it.sourceUrl, deadline: it.deadline, posted_at: it.postedAt, parse_status: "curated", eligibility: { ...base, regions, enrollment: it.enrollment, forUniv: true, text: it.text.slice(0, 300) } });
     }
-    if (stop) { console.log(`온통청년: 연속 마감 ${CONSECUTIVE_EXPIRED_STOP}건, 페이지 ${p}에서 중단`); break; }
     if (p * 100 >= totalCount) break;
     await sleep(300);
   }
-  return rows;
+  return { rows, listed, complete };
 }
 
 // 한국장학재단: 월 1회 갱신 스냅샷(1,850건). 성적·소득 기준이 자유문장이라 규칙으로 못 뽑아
@@ -329,20 +323,31 @@ async function collectScholarship() {
   return rows;
 }
 
-// DB의 모든 제목을 페이지 없이 다 가져온다. Supabase select는 기본 1000행 제한이 있어(실측으로 드러난 버그),
-// range로 넘기지 않으면 DB가 커질수록 중복체크가 앞쪽 1000건만 보고 나머지는 못 걸러낸다.
-async function fetchAllTitles() {
-  const titles = [];
-  let from = 0;
-  const step = 1000;
-  while (true) {
-    const { data, error } = await supabase.from("postings").select("title,deadline").range(from, from + step - 1);
+// DB 공고를 전부 가져온다. Supabase는 한 번에 1000행까지만 주고, 순서를 정하지 않으면 페이지 사이로 행이 샌다.
+async function fetchExisting() {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("postings").select("id,url,title,org,source,category,deadline,posted_at,eligibility").order("id").range(from, from + 999);
     if (error) throw error;
-    titles.push(...data);
-    if (data.length < step) break;
-    from += step;
+    rows.push(...data);
+    if (data.length < 1000) return rows;
   }
-  return titles;
+}
+
+async function inChunks(list, size, fn) {
+  for (let i = 0; i < list.length; i += size) {
+    const { error } = await fn(list.slice(i, i + size));
+    if (error) throw error;
+  }
+}
+
+// 링커리어 목록에서 사라진 공고가 정말 지워졌는지 원문을 열어 확인한다(동시 4개, 한 번에 300건까지).
+async function confirmRemoved(rows) {
+  const queue = rows.slice(0, 300), gone = [];
+  await Promise.all([0, 1, 2, 3].map(async () => {
+    for (let r; (r = queue.shift());) if (await linkareer.isRemoved(r.url).catch(() => false)) gone.push(r);
+  }));
+  return gone;
 }
 
 async function run() {
@@ -361,38 +366,31 @@ async function run() {
   // 경쟁 없이 안정적이다. 한 소스가 실패해도 나머지는 계속(각자 try/catch = allSettled와 같은 내구성).
   const groups = [];
   for (const [name, fn] of picked) {
-    try { groups.push(await fn()); }
-    catch (e) { console.log(`${name}: 전체 실패(${e.message}), 0건으로 처리`); groups.push([]); }
+    try { const g = await fn(); groups.push(Array.isArray(g) ? { rows: g } : g); }
+    catch (e) { console.log(`${name}: 전체 실패(${e.message}), 0건으로 처리`); groups.push({ rows: [] }); }
   }
-  const all = groups.flat();
+  const all = groups.flatMap((g) => g.rows);
 
-  // 소스 간 중복 제거: 이미 DB 에 있는 제목 서명 + 이번 배치 안 중복을 함께 막는다.
-  const existing = await fetchAllTitles();
-  const seen = new Set(existing.map((r) => sig(r.title)));
-  // 제목 서명이 달라도(한쪽만 "[주최기관]" 붙음 등) 마감일이 같고 핵심 단어가 겹치면 같은 공고로 본다(dedupe.js).
-  const near = new DedupIndex();
-  for (const r of existing) near.add(r);
-  const rows = [];
-  let dup = 0, noise = 0;
-  for (const r of all) {
-    // 지자체·대외활동에서 선정결과·채용 공고는 지원 대상이 아니라 제외한다.
-    // (공모전·장학은 소스가 분류한 걸 믿고 안 건드린다 - '채용 해커톤'·'채용연계과정' 같은 기회를 지키기 위해)
-    if (["지자체", "대외활동", "봉사", "동아리"].includes(r.category)) {
-      const t = `${r.title} ${r.org || ""}`;
-      if (isResultAnnouncement(t) || isJobPosting(t)) { noise++; continue; }
-    }
-    if (r.category !== "지자체" && r.category !== "장학" && isFinanceSales(r.title, r.org)) { noise++; continue; }
-    const s = sig(r.title);
-    if ((s && seen.has(s)) || near.has(r)) { dup++; continue; }
-    seen.add(s);
-    near.add(r);
-    rows.push(r);
+  const existing = await fetchExisting();
+  const { inserts, updates, removes, stats } = planSync(existing, all, today);
+  // 원문에서 내려갔거나 이제 규칙상 안 받는 공고도 지운다(목록을 끝까지 받은 소스만).
+  const of = (name) => groups[names.indexOf(name)];
+  if (of("온통청년")?.complete) removes.push(...findMissing(existing, "온통청년", of("온통청년").listed).map((r) => ({ ...r, why: "내려감" })));
+  const lk = of("링커리어");
+  if (lk?.complete) {
+    removes.push(...existing.filter((r) => lk.dropped.has(r.url)).map((r) => ({ ...r, why: "규칙상 제외" })));
+    removes.push(...(await confirmRemoved(findMissing(existing, "링커리어", lk.listed))).map((r) => ({ ...r, why: "내려감" })));
   }
+  const byWhy = removes.reduce((o, r) => ({ ...o, [`${r.source} ${r.why}`]: (o[`${r.source} ${r.why}`] || 0) + 1 }), {});
+  console.log(`수집: ${names.map((n, i) => `${n} ${groups[i].rows.length}`).join(" + ")} = ${all.length}건`);
+  console.log(`거름: 중복 ${stats.중복}, 마감 ${stats.마감}, 노이즈 ${stats.노이즈}`);
+  console.log(`새로 넣음 ${inserts.length}건, 고침 ${updates.length}건, 지움 ${removes.length}건`, JSON.stringify(byWhy));
+  // DRY_RUN=파일경로 로 돌리면 저장하지 않고 무엇이 바뀔지만 파일로 남긴다.
+  if (process.env.DRY_RUN) { writeFileSync(process.env.DRY_RUN, JSON.stringify({ inserts, updates, removes })); console.log("미리보기만 저장:", process.env.DRY_RUN); return; }
 
-  const { data, error } = await supabase.from("postings").upsert(rows, { onConflict: "url", ignoreDuplicates: true }).select("id");
-  if (error) throw error;
-  console.log(`수집: ${names.map((n, i) => `${n} ${groups[i].length}`).join(" + ")} = ${all.length}건`);
-  console.log(`제목 중복 ${dup}건, 노이즈(선정결과·채용) ${noise}건 걸러냄. DB 신규 저장 ${data.length}건.`);
+  await inChunks(inserts, 500, (c) => supabase.from("postings").upsert(c, { onConflict: "url", ignoreDuplicates: true }));
+  await inChunks(updates, 500, (c) => supabase.from("postings").upsert(c, { onConflict: "url" }));
+  await inChunks(removes, 200, (c) => supabase.from("postings").delete().in("id", c.map((r) => r.id)));
 
   // 수집 뒤 만료(D-day 지난) 공고 정리. DB 갱신 때마다 지원 불가한 옛 공고를 지운다(방금 받은 유효 공고는 영향 없음).
   const purged = await purgeExpired(supabase, true);

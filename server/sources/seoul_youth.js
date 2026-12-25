@@ -1,6 +1,7 @@
 // 서울 청년몽땅정보통(youth.seoul.go.kr) 공지사항 수집기. 부산청년플랫폼의 서울 대응.
 // 목록이 표에 goView('게시글번호') 클릭 핸들러로 렌더돼 있어, 그 번호와 제목을 뽑아 상세 링크로 연결한다.
 // 자격 자유문장은 여기서 해석하지 않는다(이후 LLM/원문). (docs/데이터-수집.md)
+import { load } from "cheerio";
 import { fileURLToPath } from "url";
 
 const BASE = "https://youth.seoul.go.kr";
@@ -14,16 +15,17 @@ async function getHtml(url) {
   return res.text();
 }
 
-// 목록 한 페이지. goView('번호') 앵커에서 번호+제목을 뽑는다. 반환: [{ pstSn, title, sourceUrl }]
+// 목록 한 페이지. goView('번호') 앵커에서 번호+제목을 뽑는다. 번호 앞 6자리가 등록일(YYMMDD)이다. 반환: [{ pstSn, title, sourceUrl }]
 export async function fetchList(page = 1) {
   const html = await getHtml(`${BASE}/bbs/list.do?key=${BBS_KEY}&pageIndex=${page}`);
   const seen = new Map();
   // <a ... goView('2607220008') ...>제목</a> 형태에서 번호와 안쪽 텍스트를 잡는다.
   for (const m of html.matchAll(/<a[^>]*goView\(\s*'(\d+)'\s*\)[^>]*>([\s\S]*?)<\/a>/g)) {
     const pstSn = m[1];
-    const title = m[2].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+    // 제목은 span.ti 안에만 있다. 옆의 "New" 딱지와 &lt; 같은 표기가 제목에 섞여 들어왔었다.
+    const title = load(`<a>${m[2]}</a>`)("span.ti").text().replace(/\s+/g, " ").trim();
     if (title && !seen.has(pstSn)) {
-      seen.set(pstSn, { pstSn, title, sourceUrl: `${BASE}/bbs/view.do?key=${BBS_KEY}&pstSn=${pstSn}` });
+      seen.set(pstSn, { pstSn, title, postedAt: `20${pstSn.slice(0, 2)}-${pstSn.slice(2, 4)}-${pstSn.slice(4, 6)}`, sourceUrl: `${BASE}/bbs/view.do?key=${BBS_KEY}&pstSn=${pstSn}` });
     }
   }
   return [...seen.values()];
