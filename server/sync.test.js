@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { planSync, findMissing } from "./sync.js";
+import { planSync, findMissing, isComplete } from "./sync.js";
 
 const today = "2026-12-25";
 const row = (o) => ({ title: "부산 마케팅 서포터즈 모집", org: "부산시", source: "링커리어", category: "대외활동", url: "u1", deadline: "2027-01-10", posted_at: "2026-12-20", eligibility: { regions: [], majorCorp: false, text: "" }, ...o });
@@ -47,4 +47,18 @@ test("목록에서 사라진 공고를 찾되, 절반 넘게 사라지면 소스
   assert.equal(findMissing(db, "링커리어", new Set(urls.slice(10))).length, 10);
   assert.equal(findMissing(db, "링커리어", new Set(urls.slice(0, 10))).length, 0);
   assert.equal(findMissing(db, "온통청년", new Set()).length, 0);
+});
+
+test("총 건수만큼 받았을 때만 끝까지 받은 것으로 본다", () => {
+  assert.ok(isComplete(4159, 4159));
+  assert.ok(isComplete(4150, 4159));
+  assert.ok(!isComplete(4000, 4159)); // 중간에 끊김
+  assert.ok(!isComplete(0, 0)); // 빈 응답
+  assert.ok(!isComplete(100, undefined));
+});
+
+test("이번 목록에 없는 게시판 알림 글도 지우고, 모집 글은 남긴다", () => {
+  const b = { ...row(), source: "대구청년센터", category: "지자체", deadline: null };
+  const p = planSync([{ ...b, id: 1, url: "x", title: "공간운영단 서류심사 결과 안내" }, { ...b, id: 2, url: "y", title: "청년 강사 모집 안내" }], [], today);
+  assert.deepEqual(p.removes.map((r) => r.id), [1]);
 });

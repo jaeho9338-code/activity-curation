@@ -64,6 +64,8 @@ async function callApi(pageNum, pageSize) {
   if (!res.ok) throw new Error(`온통청년 ${res.status}`);
   const json = await res.json();
   if (json.resultCode !== 200) throw new Error(`온통청년 API 오류: ${json.resultMessage}`);
+  // 모양이 다르면 빈 목록이 아니라 실패다. 빈 목록으로 넘기면 멀쩡한 공고가 '내려간 것'처럼 보인다.
+  if (!Array.isArray(json.result?.youthPolicyList) || !(json.result?.pagging?.totCount > 0)) throw new Error("온통청년 응답 모양이 다름");
   return json.result;
 }
 

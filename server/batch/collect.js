@@ -21,7 +21,7 @@ import { isMajorCorp } from "../majorCorp.js";
 import { classifyActivity, isBrandPromo } from "../classify.js";
 import { policyCategory, boardCategory } from "../policy.js";
 import { titleDeadline } from "../boards.js";
-import { planSync, findMissing } from "../sync.js";
+import { planSync, findMissing, isComplete } from "../sync.js";
 import { purgeExpired } from "../scripts/purge-expired.js";
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
@@ -242,12 +242,15 @@ async function tryPage(fn) {
 // 반환: { rows, listed(목록에서 본 모든 주소), complete(끝까지 다 받았는지) }. 다 받았을 때만 내려간 공고를 정리한다.
 async function collectLinkareer() {
   const rows = [], listed = new Set(), dropped = new Set();
-  let complete = true;
+  let total = 0, complete = true;
   for (const t of linkareer.TYPES) {
+    let typeTotal = 0;
     for (let p = 1; p <= LINKAREER_MAX_PAGES; p++) {
       let items, totalCount;
       try { ({ items, totalCount } = await tryPage(() => linkareer.fetchList(t.id, p, LINKAREER_PAGE_SIZE))); }
       catch (e) { console.log(`링커리어(유형${t.id}): 목록(페이지 ${p}) 요청 실패(${e.message}), 여기까지만 수집`); complete = false; break; }
+      typeTotal = totalCount;
+      if (!typeTotal) complete = false;
       for (const it of items) {
         listed.add(it.sourceUrl);
         const category = linkareerCategory(it, t);
@@ -258,8 +261,9 @@ async function collectLinkareer() {
       if (p * LINKAREER_PAGE_SIZE >= totalCount) break;
       await sleep(300);
     }
+    total += typeTotal;
   }
-  return { rows, listed, dropped, complete };
+  return { rows, listed, dropped, complete: complete && isComplete(listed.size, total) };
 }
 
 // 링커리어 공고의 카테고리. 받지 않을 것이면 null.
@@ -281,12 +285,12 @@ function linkareerCategory(it, t) {
 // 활동·혜택·장학은 제목과 중분류로 나눈다(policy.js).
 async function collectYouthcenter() {
   const rows = [], listed = new Set();
-  let complete = true;
+  let total = 0;
   for (let p = 1; p <= YOUTHCENTER_MAX_PAGES; p++) {
     let items, totalCount;
     try { ({ items, totalCount } = await tryPage(() => youthcenter.fetchList(p, 100, today))); }
-    catch (e) { console.log(`온통청년: 목록(페이지 ${p}) 요청 실패(${e.message}), 여기까지만 수집`); complete = false; break; }
-    if (!items.length) break;
+    catch (e) { console.log(`온통청년: 목록(페이지 ${p}) 요청 실패(${e.message}), 여기까지만 수집`); break; }
+    total = totalCount;
     for (const it of items) {
       listed.add(it.sourceUrl);
       // enrollment: 참여제외대상에 "재학생"이 있으면 휴학·졸업예정만(실측 확인).
@@ -298,7 +302,7 @@ async function collectYouthcenter() {
     if (p * 100 >= totalCount) break;
     await sleep(300);
   }
-  return { rows, listed, complete };
+  return { rows, listed, complete: isComplete(listed.size, total) };
 }
 
 // 한국장학재단: 월 1회 갱신 스냅샷(1,850건). 성적·소득 기준이 자유문장이라 규칙으로 못 뽑아

@@ -59,14 +59,24 @@ export async function fetchList(activityTypeID, page = 1, pageSize = 20) {
   return { totalCount: activities.totalCount, items };
 }
 
-// 목록에서 사라진 글이 정말 내려갔는지 확인한다. 지워진 글은 상태 코드 500에 제목 자리엔 사이트 이름만 나온다(실측).
-// 막혔거나(403·429) 제목을 못 읽으면 false = 남겨 둔다.
+// 목록에서 사라진 글이 정말 끝났는지 공고 하나를 직접 물어본다. 지워졌거나(PERMANENTLY_MOVE) 담당자가 숨겼거나
+// (TEMPORARY_MOVE) 일찍 마감했을 때만 true. 그 밖의 오류·애매한 응답은 false = 남겨 둔다.
+export function isGone(json, now = Date.now()) {
+  const code = json?.errors?.[0]?.extensions?.code;
+  if (code) return code === "PERMANENTLY_MOVE" || code === "TEMPORARY_MOVE";
+  const close = Number(json?.data?.activity?.recruitCloseAt);
+  return close > 0 && close < now;
+}
 export async function isRemoved(url) {
-  const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(20000) });
-  if (res.status === 404 || res.status === 410) return true;
-  if (res.status === 403 || res.status === 429) return false;
-  const title = (await res.text()).match(/<title>([^<]*)/)?.[1] || "";
-  return /^\s*링커리어 LINKareer/.test(title);
+  const id = url.match(/\/activity\/(\d+)$/)?.[1];
+  if (!id) return false;
+  const res = await fetch(API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "User-Agent": UA },
+    body: JSON.stringify({ query: `{ activity(id:"${id}") { id recruitCloseAt } }` }),
+    signal: AbortSignal.timeout(20000),
+  });
+  return isGone(await res.json());
 }
 
 export function toRaw(item, category) {

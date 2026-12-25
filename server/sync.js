@@ -33,6 +33,11 @@ export function planSync(existing, collected, today) {
   for (const r of existing) if (!isPolicy(r)) near.add(r);
 
   const inserts = [], updates = [], removes = [], done = new Set();
+  // 게시판에서 뒤로 밀려 이번에 못 본 글도 알림 글이면 내린다.
+  const got = new Set(collected.map((r) => r.url));
+  for (const r of existing) {
+    if (BOARD_SOURCES.includes(r.source) && !got.has(r.url) && isBoardNotice(r.title)) removes.push({ id: r.id, source: r.source, title: r.title, why: "노이즈" });
+  }
   const stats = { 중복: 0, 마감: 0, 노이즈: 0 };
   for (const { closed, ...r } of collected) {
     if (done.has(r.url)) continue;
@@ -59,6 +64,11 @@ export function planSync(existing, collected, today) {
     inserts.push({ ...r, posted_at: r.posted_at || today });
   }
   return { inserts, updates, removes, stats };
+}
+
+// 목록을 정말 끝까지 받았는지. 총 건수를 알고, 그만큼(받는 사이 바뀐 몇 건은 봐줌) 실제로 봤을 때만 참이다.
+export function isComplete(seenCount, totalCount) {
+  return totalCount > 0 && seenCount >= totalCount * 0.99;
 }
 
 // 원문 목록에서 사라진 공고. listed는 이번에 목록에서 본 모든 주소. 한 번에 너무 많이 사라지면(절반 넘게)
