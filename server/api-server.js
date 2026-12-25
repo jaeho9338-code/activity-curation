@@ -5,7 +5,7 @@
 import "dotenv/config";
 import { createServer } from "http";
 import { createClient } from "@supabase/supabase-js";
-import { recommend } from "./recommend.js";
+import { handleRecommend } from "./recommend.js";
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
 const PORT = process.env.RECOMMEND_PORT || 8787;
@@ -27,15 +27,8 @@ createServer(async (req, res) => {
   let raw = "";
   req.on("data", (c) => (raw += c));
   req.on("end", async () => {
-    try {
-      const { prompt } = JSON.parse(raw || "{}");
-      if (!prompt || !prompt.trim()) return send(res, 400, { error: "prompt가 비었어요" });
-      const { profile, candidateCount, results } = await recommend(prompt, supabase);
-      // 프론트는 이미 전체 공고를 갖고 있으니 id+이유만 돌려주면 화면에서 카드로 매핑한다.
-      send(res, 200, { profile, candidateCount, results: results.map((r) => ({ id: r.id, reason: r.reason })) });
-    } catch (e) {
-      console.error("추천 실패:", e.message);
-      send(res, 500, { error: e.message });
-    }
+    let body;
+    try { body = JSON.parse(raw || "{}"); } catch { return send(res, 400, { error: "잘못된 요청이에요." }); }
+    send(res, ...(await handleRecommend(body, supabase)));
   });
 }).listen(PORT, () => console.log(`추천 API: http://localhost:${PORT}/api/recommend`));
